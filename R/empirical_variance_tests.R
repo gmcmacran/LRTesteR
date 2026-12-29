@@ -283,7 +283,7 @@ empirical_variance_one_way_test <- function(x, fctr, conf.level = 0.95) {
     index <- which(fctr == l)
     tempX <- x[index]
     obs_variance <- mean((tempX - mean(tempX))^2)
-    tempCI <- LRTesteR::empirical_variance_test(tempX, obs_variance, "two.sided", individual.conf.level)
+    tempCI <- empirical_variance_test(tempX, obs_variance, "two.sided", individual.conf.level)
     tempCI <- tempCI$conf.int
     CI[[l]] <- tempCI
   }

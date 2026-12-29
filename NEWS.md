@@ -1,3 +1,11 @@
+# Unreleased
+* Refactor every hypothesis test into a stand-alone function with explicit
+  formals, validation, and confidence-interval computation. Remove the
+  function factories (and the rlang and stringr Imports) that previously
+  generated the parametric tests at load time. Test signatures, returned
+  lists and classes, error messages, and statistical behaviour are
+  unchanged.
+
 # LRTesteR 2.0.0
 * Rename all functions. Breaking changes.
 * In one way tests, nuisance parameters are no longer assumed equal (besides a few tests where it is stated)

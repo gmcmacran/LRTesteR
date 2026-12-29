@@ -410,7 +410,7 @@ empirical_mu_one_way_test <- function(x, fctr, conf.level = 0.95) {
     l <- levels(fctr)[i]
     index <- which(fctr == l)
     tempX <- x[index]
-    tempCI <- LRTesteR::empirical_mu_test(tempX, mean(tempX), "two.sided", individual.conf.level)
+    tempCI <- empirical_mu_test(tempX, mean(tempX), "two.sided", individual.conf.level)
     tempCI <- tempCI$conf.int
     CI[[l]] <- tempCI
   }
