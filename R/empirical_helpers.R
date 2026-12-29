@@ -83,7 +83,20 @@ calc_el_solution <- function(est_vect) {
     neg_hess <- crossprod(est_vect * sqrt(-log_star_d2(z)))
     step <- tryCatch(as.vector(solve(neg_hess, grad)), error = function(e) NULL)
     if (is.null(step)) {
-      break
+      # The Hessian is singular when the estimating equations are
+      # linearly dependent (for example, only two distinct rows). Use
+      # the Moore-Penrose pseudoinverse, which gives the minimum-norm
+      # Newton step in the row space, instead of stopping with the
+      # current lambda.
+      eig <- tryCatch(eigen(neg_hess, symmetric = TRUE), error = function(e) NULL)
+      if (is.null(eig)) {
+        break
+      }
+      keep <- eig$values > max(eig$values) * .Machine$double.eps^.5
+      if (!any(keep)) {
+        break
+      }
+      step <- as.vector(eig$vectors[, keep, drop = FALSE] %*% ((t(eig$vectors[, keep, drop = FALSE]) %*% grad) / eig$values[keep]))
     }
 
     step_size <- 1
@@ -98,4 +111,139 @@ calc_el_solution <- function(est_vect) {
   W <- 2 * sum(log_star(z))
 
   return(list(p = p, W = W))
+}
+
+#' @keywords internal
+#' Profile an empirical likelihood statistic over nuisance parameters.
+#' `make_est` maps a nuisance parameter vector to an n x k matrix of
+#' estimating equations and `transform` maps the unconstrained optimizer
+#' parameters to a nuisance parameter vector, so that constraints such as a
+#' positive variance are handled by the transformation (typically exp()).
+#' The inner problem is solved with calc_el_solution. In regions where no
+#' positive weights meet the estimating equations the pseudo-likelihood
+#' objective still returns a finite value, so the objective adds a penalty
+#' growing with the distance of the weights from summing to one. If the
+#' first search does not end at a feasible solution (positive weights
+#' summing to one), the remaining starting values are tried and the best
+#' feasible statistic is kept. Inf is returned when no feasible solution
+#' is found at any start, which is the limiting statistic when the
+#' hypothesis is outside the convex hull of the estimating equations.
+calc_profile_el_W <- function(make_est, transform, start, extra_starts = list()) {
+  eval_sol <- function(par) {
+    sol <- tryCatch(calc_el_solution(make_est(transform(par))), error = function(e) NULL)
+    return(sol)
+  }
+  feasible <- function(sol) {
+    !is.null(sol) && is.finite(sol$W) && min(sol$p) > 0 && abs(sum(sol$p) - 1) <= .1^4
+  }
+  objective <- function(par) {
+    sol <- eval_sol(par)
+    if (is.null(sol) || !is.finite(sol$W)) {
+      return(1e10)
+    }
+    if (!feasible(sol)) {
+      # Steer the search back toward weights that sum to one instead of
+      # following the pseudo-likelihood into an infeasible region.
+      return(sol$W + 1000 * abs(log(max(sum(sol$p), 1e-300))))
+    }
+    return(sol$W)
+  }
+  run_from <- function(st) {
+    cur <- st
+    best <- NULL
+    for (r in 1:2) {
+      opt <- tryCatch(
+        suppressWarnings(stats::optim(cur, objective, method = "Nelder-Mead", control = list(maxit = 400, reltol = 1e-10))),
+        error = function(e) NULL
+      )
+      if (is.null(opt)) {
+        break
+      }
+      if (!is.null(best) && opt$value >= best$value - 1e-9) {
+        cur <- opt$par
+        break
+      }
+      best <- opt
+      cur <- opt$par
+    }
+    return(best)
+  }
+
+  first <- run_from(start)
+  if (!is.null(first) && feasible(eval_sol(first$par))) {
+    return(first$value)
+  }
+
+  best_W <- Inf
+  for (st in extra_starts) {
+    opt <- run_from(st)
+    if (!is.null(opt) && feasible(eval_sol(opt$par)) && opt$value < best_W) {
+      best_W <- opt$value
+    }
+  }
+  return(best_W)
+}
+
+#' @keywords internal
+#' Invert a profiled empirical likelihood statistic to get a two-sided
+#' confidence interval. `Wfun` returns the (unsigned) statistic for a
+#' hypothesized value and `crit` is the chi-square critical value for the
+#' desired side. The search expands geometrically from `centre` (the
+#' sample estimate, where the statistic is near zero) until the
+#' statistic exceeds `crit`, then refines with uniroot. `lower_bound` and
+#' `upper_bound` are hard limits that the parameter must stay strictly
+#' inside; an endpoint that cannot be bracketed inside the limits is NA.
+invert_el_W <- function(Wfun, centre, crit, step0, lower_bound = -Inf, upper_bound = Inf) {
+  f <- function(theta) {
+    W <- tryCatch(Wfun(theta), error = function(e) Inf)
+    if (!is.finite(W)) {
+      return(Inf)
+    }
+    return(W - crit)
+  }
+  if (!is.finite(centre)) {
+    return(c(NA_real_, NA_real_))
+  }
+  f_centre <- f(centre)
+  if (is.na(f_centre) || f_centre > 0) {
+    return(c(NA_real_, NA_real_))
+  }
+  if (!is.finite(step0) || step0 <= 0) {
+    step0 <- max(1, .1 * (1 + abs(centre)))
+  }
+
+  find_side <- function(direction) {
+    limit <- if (direction < 0) lower_bound else upper_bound
+    step <- step0
+    for (i in 1:80) {
+      cand <- centre + direction * step
+      if (is.finite(limit) && ((direction < 0 && cand <= limit) || (direction > 0 && cand >= limit))) {
+        # Clamp just inside the hard limit and test there.
+        inward <- max(1e-8, 1e-9 * (1 + abs(limit)))
+        cand <- if (direction < 0) limit + inward else limit - inward
+        if (f(cand) > 0) {
+          out <- tryCatch(
+            stats::uniroot(f, lower = min(cand, centre), upper = max(cand, centre), tol = .Machine$double.eps^.5)$root,
+            error = function(e) NA_real_
+          )
+          return(out)
+        }
+        return(NA_real_)
+      }
+      if (f(cand) > 0) {
+        out <- tryCatch(
+          stats::uniroot(f, lower = min(cand, centre), upper = max(cand, centre), tol = .Machine$double.eps^.5)$root,
+          error = function(e) NA_real_
+        )
+        return(out)
+      }
+      step <- step * 2
+      if (step > 1e12 * (1 + abs(centre))) {
+        return(NA_real_)
+      }
+    }
+    return(NA_real_)
+  }
+
+  return(c(find_side(-1), find_side(1)))
 }
