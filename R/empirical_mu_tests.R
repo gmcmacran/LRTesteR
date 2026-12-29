@@ -243,15 +243,21 @@ empirical_mu_test <- function(x, mu, alternative = "two.sided", conf.level = .95
 #'
 #' @inheritParams gaussian_mu_one_way_test
 #' @param x a numeric vector.
+#' @param mu a single numeric value. When given, the null is that every
+#' group mean equals mu, and the statistic is asymptotically chi-square
+#' with one degree of freedom per group. When NULL (the default), the
+#' common mean is estimated and the statistic is asymptotically
+#' chi-square with one degree of freedom fewer than the number of groups.
 #' @inherit gaussian_mu_one_way_test return
 #' @source \itemize{
 #' \item Yudi Pawitan. In All Likelihood. Oxford University Press.
 #' \item Owen. Empirical Likelihood. Chapman & Hall/CRC.
 #' \item Owen. (1991). Empirical Likelihood for Linear Models. The Annals of Statistics, 19(4).
+#' \item \url{https://www.statsmodels.org/stable/emplike.html}
 #' }
 #' @details
 #' \itemize{
-#' \item Null: All mus are equal. (mu1 = mu2 ... muk).
+#' \item Null: All mus are equal. (mu1 = mu2 ... muk). When `mu` is given, all mus equal mu.
 #' \item Alternative: At least one mu is not equal.
 #' }
 #' @examples
@@ -270,8 +276,11 @@ empirical_mu_test <- function(x, mu, alternative = "two.sided", conf.level = .95
 #' fctr <- c(rep(1, 25), rep(2, 25), rep(3, 25))
 #' fctr <- factor(fctr, levels = c("1", "2", "3"))
 #' empirical_mu_one_way_test(x, fctr, .95)
+#'
+#' # Test that every group mean equals 2
+#' empirical_mu_one_way_test(x, fctr, .95, mu = 2)
 #' @export
-empirical_mu_one_way_test <- function(x, fctr, conf.level = 0.95) {
+empirical_mu_one_way_test <- function(x, fctr, conf.level = 0.95, mu = NULL) {
   if (length(x) < 1) {
     stop("Argument x should have positive length.")
   }
@@ -296,12 +305,34 @@ empirical_mu_one_way_test <- function(x, fctr, conf.level = 0.95) {
   if (conf.level <= 0 || conf.level >= 1) {
     stop("conf.level should between zero and one.")
   }
-  # Confirm optimization problem is solvable
-  if (any(as.vector(by(x, fctr, min)) >= mean(x))) {
-    stop("Every group in x must have at least one data point less than the grand mean.")
-  }
-  if (any(as.vector(by(x, fctr, max)) <= mean(x))) {
-    stop("Every group in x must have at least one data point greater than the grand mean.")
+  if (!is.null(mu)) {
+    if (length(mu) != 1) {
+      stop("Argument mu should have length one.")
+    }
+    if (!is.numeric(mu)) {
+      stop("Argument mu should be numeric.")
+    }
+    if (!is.finite(mu)) {
+      stop("Argument mu should not be NA or non-finite.")
+    }
+    # Positive weights can give a group a mean strictly inside its range
+    # (or its single value if the group is constant).
+    group_mins <- as.vector(by(x, fctr, min))
+    group_maxs <- as.vector(by(x, fctr, max))
+    if (any(mu < group_mins | mu > group_maxs)) {
+      stop("Argument mu must be between the minimum and maximum of every group.")
+    }
+    if (any((group_mins < group_maxs) & (mu <= group_mins | mu >= group_maxs))) {
+      stop("Argument mu must be greater than the minimum and less than the maximum of every group.")
+    }
+  } else {
+    # Confirm optimization problem is solvable
+    if (any(as.vector(by(x, fctr, min)) >= mean(x))) {
+      stop("Every group in x must have at least one data point less than the grand mean.")
+    }
+    if (any(as.vector(by(x, fctr, max)) <= mean(x))) {
+      stop("Every group in x must have at least one data point greater than the grand mean.")
+    }
   }
 
   calc_test_stat <- function(x, fctr) {
@@ -392,11 +423,31 @@ empirical_mu_one_way_test <- function(x, fctr, conf.level = 0.95) {
     return(W)
   }
 
-  W <- calc_test_stat(x, fctr)
+  if (!is.null(mu)) {
+    # One estimating equation per group: x - mu on the rows of that
+    # group, 0 elsewhere. The statistic is the sum of the group mean
+    # statistics, and every group mean is restricted, so df is the
+    # number of groups (as in ANOVA.compute_ANOVA(mu = ...) in
+    # statsmodels). This is the same calculation as calc_el_solution
+    # on the stacked group equations.
+    est_vect <- matrix(0, nrow = length(x), ncol = length(levels(fctr)))
+    for (i in seq_along(levels(fctr))) {
+      est_vect[fctr == levels(fctr)[i], i] <- x[fctr == levels(fctr)[i]] - mu
+    }
+    sol <- tryCatch(calc_el_solution(est_vect), error = function(e) NULL)
+    if (is.null(sol) || !is.finite(sol$W) || min(sol$p) <= 0 || abs(sum(sol$p) - 1) > .1^4) {
+      W <- Inf
+    } else {
+      W <- pmax(sol$W, 0)
+    }
+    df <- length(levels(fctr))
+  } else {
+    W <- calc_test_stat(x, fctr)
 
-  # Under null, 1 parameter (overall value) is allowed to vary
-  # Under alternative, parameter for each group is allowed to vary
-  df <- length(levels(fctr)) - 1
+    # Under null, 1 parameter (overall value) is allowed to vary
+    # Under alternative, parameter for each group is allowed to vary
+    df <- length(levels(fctr)) - 1
+  }
 
   p.value <- stats::pchisq(q = W, df = df, lower.tail = FALSE)
 

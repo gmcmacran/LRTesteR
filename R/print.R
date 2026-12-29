@@ -28,8 +28,15 @@ print.lrtest <- function(x, ...) {
     cat(paste("Confidence Level: ", round(x[["conf.level"]][1], 3) * 100, "%", sep = ""))
     cat("\n")
 
-    cat(paste("Confidence Interval: (", round(x[["conf.int"]][1], 3), ", ", round(x[["conf.int"]][2], 3), ")", sep = ""))
-    cat("\n")
+    if (is.matrix(x[["conf.int"]])) {
+      for (i in seq_len(nrow(x[["conf.int"]]))) {
+        cat(paste("Confidence Interval", if (!is.null(rownames(x[["conf.int"]])) && nzchar(rownames(x[["conf.int"]])[i])) paste0(" For ", rownames(x[["conf.int"]])[i]) else "", ": (", round(x[["conf.int"]][i, 1], 3), ", ", round(x[["conf.int"]][i, 2], 3), ")", sep = ""))
+        cat("\n")
+      }
+    } else {
+      cat(paste("Confidence Interval: (", round(x[["conf.int"]][1], 3), ", ", round(x[["conf.int"]][2], 3), ")", sep = ""))
+      cat("\n")
+    }
   } else {
     CIs <- x$conf.ints
     cat(paste("Confidence Level Of Set: ", round(x[["overall.conf"]][1], 3) * 100, "%", sep = ""))

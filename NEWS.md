@@ -1,4 +1,20 @@
 # Unreleased
+* Add empirical likelihood tests for skewness, excess kurtosis, and
+  their joint hypothesis (empirical_skewness_test,
+  empirical_kurtosis_test, empirical_skewness_kurtosis_test), for a
+  multivariate mean (empirical_mv_mean_test) and for a correlation
+  (empirical_correlation_test), and for linear model coefficients
+  (empirical_lm_test), following the statsmodels emplike module. The
+  mean and variance are profiled out for the moment tests; the
+  multivariate mean intervals hold the other coordinates at the
+  hypothesized values; the linear model test profiles the untested
+  coefficients.
+* Extend empirical_mu_one_way_test with an optional mu: when given,
+  every group mean is tested against mu with one degree of freedom per
+  group. The default (mu = NULL) behaviour is unchanged.
+* Deferred: censored AFT empirical likelihood tests, contour plots, and
+  exposing null weights.
+
 * Refactor every hypothesis test into a stand-alone function with explicit
   formals, validation, and confidence-interval computation. Remove the
   function factories (and the rlang and stringr Imports) that previously

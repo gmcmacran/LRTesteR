@@ -370,3 +370,73 @@ test_that("conf.level input checking works", {
   expect_error(empirical_mu_one_way_test(x2, fctr, .95), "Every group in x must have at least one data point greater than the grand mean.")
 })
 rm(x, x2, fctr)
+
+###############################################
+# One Way with mu given: Null True
+###############################################
+set.seed(1)
+x <- rnorm(75, 1, 1)
+fctr <- c(rep(1, 25), rep(2, 25), rep(3, 25))
+fctr <- factor(fctr, levels = c("1", "2", "3"))
+test <- empirical_mu_one_way_test(x, fctr, .95, mu = 1)
+
+test_that("Check structure.", {
+  expect_true(all(class(test) == c("one_way_case_three", "lrtest")))
+  expect_true(length(test) == 6)
+  expect_true(all(names(test) == c("statistic", "p.value", "conf.ints", "overall.conf", "individ.conf", "alternative")))
+})
+
+test_that("Check contents", {
+  expect_true(test$p.value > .05)
+  expect_true(test$statistic >= 0)
+})
+
+###############################################
+# One Way with mu given: Null False
+###############################################
+set.seed(1)
+x <- c(rnorm(25, 1, 1), rnorm(25, 2, 1), rnorm(25, 3, 1))
+test <- empirical_mu_one_way_test(x, fctr, .95, mu = 2)
+
+test_that("Check contents", {
+  expect_true(test$p.value < .05)
+  expect_true(test$statistic >= 0)
+})
+
+###############################################
+# One Way with mu given: statistic is the sum of group mean statistics
+###############################################
+for (mu in c(1.5, 2, 2.2)) {
+  test_that("Statistic equals sum of per-group statistics", {
+    expect_equal(
+      empirical_mu_one_way_test(x, fctr, .95, mu = mu)$statistic,
+      sum(vapply(levels(fctr), function(l) empirical_mu_test(x[fctr == l], mu)$statistic, numeric(1))),
+      tolerance = .1^6
+    )
+    # df is the number of groups, so p matches the summed statistic.
+    expect_equal(
+      empirical_mu_one_way_test(x, fctr, .95, mu = mu)$p.value,
+      stats::pchisq(empirical_mu_one_way_test(x, fctr, .95, mu = mu)$statistic, df = 3, lower.tail = FALSE)
+    )
+  })
+}
+
+###############################################
+# One Way with mu given: input checking
+###############################################
+set.seed(1)
+x <- rnorm(75)
+fctr <- factor(rep(1:3, each = 25), levels = c("1", "2", "3"))
+test_that("mu input checking works", {
+  expect_error(empirical_mu_one_way_test(x, fctr, .95, mu = c(1, 2)), "Argument mu should have length one.")
+  expect_error(empirical_mu_one_way_test(x, fctr, .95, mu = "foo"), "Argument mu should be numeric.")
+  expect_error(empirical_mu_one_way_test(x, fctr, .95, mu = NA_real_), "Argument mu should not be NA or non-finite.")
+  expect_error(empirical_mu_one_way_test(x, fctr, .95, mu = 100), "Argument mu must be between the minimum and maximum of every group.")
+  expect_error(empirical_mu_one_way_test(x, fctr, .95, mu = min(x)), "Argument mu must be between the minimum and maximum of every group.")
+  # mu on the boundary of one group (but inside the other) is infeasible.
+  expect_error(
+    empirical_mu_one_way_test(c(0, 2, 3, 4, -1, 2, 3, 5), factor(rep(1:2, each = 4), levels = c("1", "2")), .95, mu = 0),
+    "Argument mu must be greater than the minimum and less than the maximum of every group."
+  )
+})
+rm(x, fctr)

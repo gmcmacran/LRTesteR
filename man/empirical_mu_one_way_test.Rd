@@ -8,10 +8,11 @@
 \item Yudi Pawitan. In All Likelihood. Oxford University Press.
 \item Owen. Empirical Likelihood. Chapman & Hall/CRC.
 \item Owen. (1991). Empirical Likelihood for Linear Models. The Annals of Statistics, 19(4).
+\item \url{https://www.statsmodels.org/stable/emplike.html}
 }
 }
 \usage{
-empirical_mu_one_way_test(x, fctr, conf.level = 0.95)
+empirical_mu_one_way_test(x, fctr, conf.level = 0.95, mu = NULL)
 }
 \arguments{
 \item{x}{a numeric vector.}
@@ -19,6 +20,12 @@ empirical_mu_one_way_test(x, fctr, conf.level = 0.95)
 \item{fctr}{a factor vector indicating groups.}
 
 \item{conf.level}{overall confidence level of the likelihood intervals. Uses Bonferroni correction.}
+
+\item{mu}{a single numeric value. When given, the null is that every
+group mean equals mu, and the statistic is asymptotically chi-square
+with one degree of freedom per group. When NULL (the default), the
+common mean is estimated and the statistic is asymptotically
+chi-square with one degree of freedom fewer than the number of groups.}
 }
 \value{
 An S3 class containing the test statistic, p value, list of likelihood based confidence intervals,
@@ -30,7 +37,7 @@ Nonparametric test for the equality of means of an unknown distribution.
 }
 \details{
 \itemize{
-\item Null: All mus are equal. (mu1 = mu2 ... muk).
+\item Null: All mus are equal. (mu1 = mu2 ... muk). When \code{mu} is given, all mus equal mu.
 \item Alternative: At least one mu is not equal.
 }
 }
@@ -50,4 +57,7 @@ x <- c(rnorm(25, 1, 1), rnorm(25, 2, 1), rnorm(25, 3, 1))
 fctr <- c(rep(1, 25), rep(2, 25), rep(3, 25))
 fctr <- factor(fctr, levels = c("1", "2", "3"))
 empirical_mu_one_way_test(x, fctr, .95)
+
+# Test that every group mean equals 2
+empirical_mu_one_way_test(x, fctr, .95, mu = 2)
 }
